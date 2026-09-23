@@ -1,0 +1,36 @@
+# Kept out of both images' build context.
+# Secrets: real values only ever reach a container via docker-compose's
+# env_file/environment at RUN time - never baked into an image layer.
+.env
+.env.*
+!.env.example
+
+.venv
+__pycache__
+*.py[cod]
+*.egg-info
+
+.git
+.gitignore
+
+# Next.js frontend - a separate deploy target (Vercel), no
+# business being inside either backend image.
+frontend
+
+# Unused uv_build scaffolding - nothing in the app imports this package,
+# it only exists so `uv_build` has something to build (see pyproject.toml).
+src
+
+# Local docs / one-off admin scripts, not needed at container runtime.
+README.md
+schema.sql
+seed.py
+setup.py
+link_demo_accounts.py
+main.py
+run.py
+
+.dockerignore
+Dockerfile
+Dockerfile.billing
+docker-compose.yml

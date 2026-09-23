@@ -1,0 +1,73 @@
+# ============================================================================
+#  docker-compose.yml  -  Local dev/test parity for both containers
+# ============================================================================
+#
+# Two services, two images (Dockerfile / Dockerfile.billing) - not one
+# image running two commands. Mirrors the real deployment shape: main app ->
+# its own Cloud Run service, billing_server.py -> a sibling Cloud Run service,
+# same MCP client/server process boundary, made explicit at the
+# infrastructure level here first.
+#
+# Secrets: both services load the SAME .env via `env_file` - never
+# duplicated inline, never COPY'd into either image (see both Dockerfiles'
+# .dockerignore exclusion of .env). The only per-service overrides are
+# LAUNCH_BILLING_SUBPROCESS/BILLING_URL (api.py must NOT spawn billing
+# itself in Docker - see config.py's own comment on this) and MCP_HOST
+# (billing_server.py must bind 0.0.0.0, not the mcp SDK's 127.0.0.1
+# default - see billing_server.py's own comment on the same setting).
+
+services:
+  billing:
+    build:
+      context: .
+      dockerfile: Dockerfile.billing
+    env_file: .env
+    environment:
+      # /!\ Without this, the mcp SDK's run_streamable_http_async()
+      #     defaults to host="127.0.0.1" - only reachable from INSIDE this
+      #     container, not from "app" over the compose bridge network. See
+      #     billing_server.py's own comment on the same setting.
+      MCP_HOST: "0.0.0.0"
+    ports:
+      - "8901:8901"
+    healthcheck:
+      # billing has no /health route of its own (it's an MCP server, not a
+      # REST API), and the runtime image has no curl - so this reuses the
+      # exact same "is anything listening on this port yet" check api.py's
+      # own _start_billing_server() already does for local dev
+      # (socket.create_connection), just run from inside the container
+      # instead of from the launching process.
+      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('127.0.0.1', 8901), timeout=3)\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      # /!\ Local dev (`uv run python run.py`) spawns billing_server.py as
+      #     a subprocess of the main app - see api.py's own docstring
+      #     ("WHY billing_server.py IS ONLY SOMETIMES A SUBPROCESS"). In
+      #     Docker, billing is its OWN container/service - this app
+      #     container has no business spawning a second, independently
+      #     deployed service as a child process, so this MUST be false.
+      LAUNCH_BILLING_SUBPROCESS: "false"
+      # "billing" resolves via Docker's own embedded DNS to the billing
+      # service's container IP on this compose network - not localhost,
+      # not 127.0.0.1, the compose SERVICE NAME.
+      BILLING_URL: "http://billing:8901/mcp"
+    ports:
+      - "8000:8000"
+    depends_on:
+      billing:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

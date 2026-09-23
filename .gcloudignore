@@ -1,0 +1,37 @@
+# What `gcloud run deploy --source .` and `gcloud builds submit` upload to
+# Cloud Build. Separate from .dockerignore (which controls what ends up INSIDE
+# the image) - this controls what leaves this machine at all. Everything to
+# leave out is listed explicitly, or the upload can include the full local
+# .venv (hundreds of MB of site-packages that Cloud Build rebuilds from
+# pyproject.toml/uv.lock anyway, never actually read from the uploaded copy).
+.gcloudignore
+.git
+.gitignore
+
+.venv
+__pycache__/
+*.py[cod]
+*.egg-info
+build/
+dist/
+wheels/
+
+.env
+.env.*
+!.env.example
+
+# Next.js frontend - a separate deploy target (Vercel), no business being
+# uploaded as part of either backend service's build source.
+frontend
+frontend/node_modules
+frontend/.next
+
+# Local docs / one-off admin scripts, not needed by either Cloud Build step.
+README.md
+schema.sql
+seed.py
+setup.py
+link_demo_accounts.py
+link_staff_accounts.py
+main.py
+run.py

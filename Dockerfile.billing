@@ -1,0 +1,61 @@
+# ============================================================================
+#  Dockerfile.billing  -  billing_server.py, the billing MCP server
+# ============================================================================
+#
+# Same uv multi-stage pattern as the main app's Dockerfile - see that
+# file's header comment for the full reasoning (docs.astral.sh/uv/guides/
+# integration/docker/, confirmed current 2026-09-21).
+#
+# A SEPARATE image on purpose, not one image with two commands: billing is
+# deployed as its own, sibling Google Cloud Run service (mirroring the real
+# MCP client/server process boundary at the infrastructure level) - two
+# distinct images match that deployment shape.
+#
+# billing_server.py's own dependency footprint is tiny (mcp, db.py's
+# psycopg/psycopg_pool) compared to the main app's (langgraph, langchain,
+# sentence-transformers, pinecone) - but both processes share ONE
+# pyproject.toml/uv.lock (this is one uv project, not two), so this
+# image's builder stage installs the same full lockfile the main app does.
+# Trimming billing's own dependency set to a leaner subset would need a
+# second pyproject.toml/lockfile - not worth it here; the two-Dockerfile split
+# is about DEPLOYMENT shape (two services), not about minimizing this
+# particular image's size.
+
+# ── Builder stage ───────────────────────────────────────────────────────────
+FROM python:3.14-slim-trixie AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/app/.venv
+
+WORKDIR /app
+
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project --no-editable
+
+# Only what billing_server.py itself imports - db.py (the shared Postgres
+# access layer). Nothing from the main app (api.py, graph.py, tools.py,
+# ...) belongs in this image.
+COPY billing_server.py db.py ./
+
+# ── Runtime stage ────────────────────────────────────────────────────────
+FROM python:3.14-slim-trixie AS runtime
+
+RUN groupadd --system app && useradd --system --gid app --no-create-home app
+
+WORKDIR /app
+COPY --from=builder --chown=app:app /app /app
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
+
+USER app
+
+EXPOSE 8901
+
+# billing_server.py's own argv parsing only looks for "--port".
+CMD ["python", "billing_server.py", "--port", "8901"]

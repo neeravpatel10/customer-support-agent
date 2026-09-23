@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* Forced light theme - deliberately no `prefers-color-scheme: dark` block.
+   create-next-app's default template inverts these two variables under a
+   dark media query, which is why the very first version of this UI
+   rendered dark even though every component below was written assuming a
+   light background. */
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
